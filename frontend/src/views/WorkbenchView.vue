@@ -121,6 +121,8 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const showPipeline = ref(false)
+const pipelineData = ref<unknown>(null)
 
 // 跨模块引用字段（从模块配置读取）
 const refFieldMap: Record<string, string[]> = {

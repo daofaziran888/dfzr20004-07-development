@@ -16,7 +16,10 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/berth_routes.py  换班可接泊位检索/预约/延长复核/靠泊核验
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/port_berth.py  泊位登记 + 可接泊位预约与窗口冲突判定
+│   ├── app/services/berth_time.py  时刻/船长解析与区间相交工具
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
 ├── .gitignore
@@ -76,4 +79,32 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，负责各模块的业务逻辑。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 换班可接泊位
+
+调度员换班时按 **港口 + 船长 + 到港时间** 一起检索可接泊位（三个条件同时满足才入选），
+对候选泊位提交带具体时段的预约并取得泊位预约号；在泊后船可申请延长占用，港方复核通过后
+推进预计释放时刻并联动在途预约；航次计划确认靠泊时凭关联预约号校验港口和实际靠泊窗口。
+
+- 实际占用窗口（`berth_occupancy`，已确认）是冲突判定的事实依据；延长申请（`berth_extension`）
+  在复核通过前不改写已确认占用窗口。
+- 预约（`berth_reservation`）保存提交时看到的**释放时刻快照**与请求时段，后续延长不改写历史快照，
+  但会更新「当前释放时刻」并把相交的在途预约置为「冲突待处理」。
+- 相交的实际占用窗口不能确认给两艘船；首尾相接（如 15:40 开始）不算冲突。
+- 窗口待核时返回扣除已确认占用后的空闲段，定位还需要港方复核的部分。
+
+接口前缀 `/api/port-berth`：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| POST | `/available-search` | 按港口、船长、到港时间检索可接泊位 |
+| POST | `/reservations` | 提交带时段的预约，返回泊位预约号与释放快照 |
+| GET | `/reservations/{预约号}` | 回查当时看到的释放时刻与请求时段 |
+| POST | `/reservations/confirm`、`/withdraw` | 确认（再次做窗口冲突校验）/ 撤回预约 |
+| POST | `/extensions`、`/extensions/review` | 延长占用申请 / 港方复核（通过或驳回） |
+| POST | `/voyage-berthing-check` | 凭预约号校验港口和实际靠泊窗口 |
+
+前端在左侧「换班可接泊位」（`/berth-handover`，`BerthHandoverView.vue`）操作。
+种子数据提供江阴港 110 米（JYB-110，预计 15:00 释放）与 80 米（JYB-080）两个泊位，
+覆盖测试见 `backend/tests/test_berth_handover.py`。
 
